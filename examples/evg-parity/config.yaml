@@ -1,0 +1,19 @@
+data:
+  - inputs: {rgb: seed.png}
+    output:
+      video: output/clip.mp4
+      caption: output/prompt.txt
+      metadata: output/metadata.json
+endpoints:
+  - id: video
+    role: image2video
+    adapter: openai.video.sync
+    url: http://localhost:8001/v1
+    model: your-image-to-video-model
+    timeout: 600
+pipeline: {retry: 0}
+captioning:
+  llm: {text: "Hold the blue frame steady."}
+augmentation:
+  model: {name: video, version: example}
+  parameters: {seed: 42}

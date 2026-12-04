@@ -1,0 +1,45 @@
+{
+  "prompt": "Hold the blue frame steady.",
+  "selections": {},
+  "caption_path": "output/prompt.txt",
+  "output_media_path": "output/clip.mp4",
+  "input_media_path": "seed.png",
+  "control_media": {},
+  "captioning": {
+    "strategy": "text",
+    "template": "Hold the blue frame steady."
+  },
+  "endpoints": [
+    {
+      "stage": "generation",
+      "id": "video",
+      "role": "image2video",
+      "url": "http://localhost:8001/v1/videos/sync",
+      "adapter": "openai.video.sync",
+      "model": "your-image-to-video-model",
+      "timeout": 600.0,
+      "requests": [
+        {
+          "data": {
+            "prompt": "Hold the blue frame steady.",
+            "seed": "42",
+            "model": "your-image-to-video-model"
+          },
+          "files": {
+            "input_reference": [
+              "seed.png",
+              {
+                "__elided__": "bytes",
+                "bytes": 117,
+                "sha256": "d06b40259ba6bcfc5a85e6de0e1a8a142dcf461f26c99c3e19912ef7876265b4"
+              },
+              "image/png"
+            ]
+          }
+        }
+      ],
+      "calls": 1,
+      "duration_seconds": 0.01083993911743164
+    }
+  ]
+}

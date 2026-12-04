@@ -46,13 +46,13 @@ from .base import (
     reject_control_media,
     strip_url_credentials,
 )
+from cdf.augmentation import decode_video, form_value
+
 from .openai_video_sync import (
     DEFAULT_CONTROL_FILE_FIELD,
     DEFAULT_CONTROL_TYPE_FIELD,
     VIDEO_DEFAULT_TIMEOUT,
     _basename,
-    _decode_response,
-    _form_value,
 )
 
 DEFAULT_FILE_FIELD = "input_reference"
@@ -125,7 +125,7 @@ class OpenAIVideoAsyncAdapter(BaseAdapter):
         for key, value in (payload.get("params") or {}).items():
             if value is None:
                 continue
-            data[key] = _form_value(value)
+            data[key] = form_value(value)
         # Unlike the single-model Cosmos3 server, this gateway *requires* model
         # (model=None -> HTTP 400), so always send it when configured.
         if self.model:
@@ -229,7 +229,7 @@ class OpenAIVideoAsyncAdapter(BaseAdapter):
             content_url, headers=headers, timeout=self._remaining_timeout(deadline)
         )
         self._raise_for_status(resp, "download", content_url)
-        media_bytes = _decode_response(resp)
+        media_bytes = decode_video(resp)
         if not media_bytes:
             ctype = resp.headers.get("content-type", "?")
             raise ValueError(

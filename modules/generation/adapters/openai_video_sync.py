@@ -42,12 +42,13 @@ Reference::
 
 from __future__ import annotations
 
-import json
 import time
 from typing import Any, Dict, Optional
 from urllib.parse import quote
 
 import requests
+
+from cdf.augmentation import VideoRequest, decode_video
 
 from .base import (
     BaseAdapter,
@@ -121,45 +122,16 @@ class OpenAIVideoSyncAdapter(BaseAdapter):
                     extra[name] = {"control_path": item["path"]}
             params["extra_params"] = extra
 
-        # Build the form fields from prompt + pass-through params. Multipart
-        # fields are strings, so dict/list values (e.g. extra_params) are
-        # JSON-encoded and bools are lowercased to match JSON/server expectation.
-        data: Dict[str, str] = {}
-        prompt = payload.get("prompt")
-        if prompt:
-            data["prompt"] = prompt
-        for key, value in params.items():
-            if value is None:
-                continue
-            data[key] = _form_value(value)
-        # Only send a model field if one is configured; the proven Cosmos3
-        # contract omits it (single-model server). A sibling server that needs
-        # it gets it via endpoint.model without code changes.
-        if self.model:
-            data.setdefault("model", self.model)
-
-        # Upload the primary input (rgb) and, when present, the pre-rendered WSM
-        # control. vllm-omni persists the control for this request and injects its
-        # temporary path into extra_params.wsm on the server side.
-        files = {}
-        media = primary_media(payload)
-        if media is not None:
-            filename = _basename(media.get("path")) or "input.png"
-            mime = media.get("mime", "image/png")
-            files[self.file_field] = (filename, media["bytes"], mime)
-        if wsm is not None:
-            filename = _basename(wsm.get("path")) or "wsm.mp4"
-            mime = wsm.get("mime", "video/mp4")
-            files[DEFAULT_CONTROL_FILE_FIELD] = (filename, wsm["bytes"], mime)
-            data[DEFAULT_CONTROL_TYPE_FIELD] = "wsm"
-
-        if files:
-            post_kwargs = {"data": data, "files": files}
-        else:
-            # Text-to-video: no file part. Force multipart anyway (``data=`` alone
-            # is application/x-www-form-urlencoded, which the /v1/videos/sync
-            # contract rejects) by routing the form fields through ``files``.
-            post_kwargs = {"files": [(k, (None, v)) for k, v in data.items()]}
+        primary = primary_media(payload)
+        request = VideoRequest(
+            url=self.gen_url,
+            prompt=payload.get("prompt") or "",
+            model=self.model,
+            parameters=params,
+            reference=_upload(primary, "input.png", "image/png"),
+            control_reference=_upload(wsm, "wsm.mp4", "video/mp4"),
+            input_field=self.file_field,
+        )
 
         headers = {"Accept": self.accept}
         if self.is_nvcf:
@@ -170,12 +142,7 @@ class OpenAIVideoSyncAdapter(BaseAdapter):
             headers["Authorization"] = f"Bearer {self.api_key}"
 
         deadline = time.monotonic() + self.timeout
-        resp = requests.post(
-            self.gen_url,
-            headers=headers,
-            timeout=self.timeout,
-            **post_kwargs,
-        )
+        resp = request.submit(requests.post, headers=headers, timeout=self.timeout)
         nvcf_request_id = None
         if self.is_nvcf and resp.status_code == 202:
             resp, nvcf_request_id = self._poll_nvcf(resp, headers, deadline)
@@ -190,7 +157,7 @@ class OpenAIVideoSyncAdapter(BaseAdapter):
                 response=resp,
             )
 
-        media_bytes = _decode_response(resp)
+        media_bytes = decode_video(resp)
         if not media_bytes:
             ctype = resp.headers.get("content-type", "?")
             raise ValueError(
@@ -198,7 +165,7 @@ class OpenAIVideoSyncAdapter(BaseAdapter):
                 f"(content-type={ctype}, {len(resp.content)} bytes)"
             )
         # Recorded only now: a 200 with an undecodable body still fails the call.
-        self.record_request(post_kwargs)
+        self.record_request(request.multipart())
         request_id = nvcf_request_id or resp.headers.get("x-request-id")
         return Result(media_bytes=media_bytes, request_id=request_id)
 
@@ -233,13 +200,14 @@ class OpenAIVideoSyncAdapter(BaseAdapter):
             time.sleep(1)
 
 
-def _form_value(value: Any) -> str:
-    """Coerce a param value to a multipart form-field string."""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (dict, list)):
-        return json.dumps(value)
-    return str(value)
+def _upload(media, filename, mime):
+    if media is None:
+        return None
+    return (
+        _basename(media.get("path")) or filename,
+        media["bytes"],
+        media.get("mime", mime),
+    )
 
 
 def _basename(path: Optional[str]) -> Optional[str]:
@@ -247,41 +215,3 @@ def _basename(path: Optional[str]) -> Optional[str]:
     if not path:
         return None
     return path.replace("\\", "/").rstrip("/").split("/")[-1] or None
-
-
-def _decode_response(resp: requests.Response) -> Optional[bytes]:
-    """Extract the video bytes from a ``/v1/videos/sync`` response.
-
-    The proven Cosmos3 contract returns the **raw MP4 bytes** with a
-    ``video/*`` (or ``octet-stream``) content type. As a fallback for sibling
-    servers that wrap the result, a JSON body is parsed for a base64 field
-    (``b64_video`` / ``video`` / ``b64_json`` / ``data[0].b64_json``).
-    """
-    ctype = (resp.headers.get("content-type") or "").lower()
-    if "application/json" in ctype:
-        try:
-            data = resp.json()
-        except ValueError:
-            return resp.content or None
-        return _decode_json_video(data)
-    # Raw bytes (video/mp4, application/octet-stream, or unlabeled).
-    return resp.content or None
-
-
-def _decode_json_video(data: Any) -> Optional[bytes]:
-    """Pull base64 video bytes out of a JSON envelope (fallback path)."""
-    import base64
-
-    if not isinstance(data, dict):
-        return None
-    # OpenAI images-style nesting: {"data": [{"b64_json": ...}]}.
-    items = data.get("data")
-    if isinstance(items, list) and items and isinstance(items[0], dict):
-        b64 = items[0].get("b64_json") or items[0].get("base64")
-        if isinstance(b64, str) and b64:
-            return base64.b64decode(b64)
-    for key in ("b64_video", "video", "b64_json", "base64"):
-        b64 = data.get(key)
-        if isinstance(b64, str) and b64:
-            return base64.b64decode(b64)
-    return None

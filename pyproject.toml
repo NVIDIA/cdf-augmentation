@@ -15,6 +15,7 @@ description = "Cosmos Data Factory (CDF) Augmentation: a pipeline for processing
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "cdf-augmentation-generation==0.1.0",
     "pyyaml>=6.0",
     "openai>=1.0.0",
     "requests>=2.31.0",
@@ -55,3 +56,6 @@ omit = [
 [tool.coverage.report]
 show_missing = true
 precision = 2
+
+[tool.uv.sources]
+cdf-augmentation-generation = { path = "packages/generation" }

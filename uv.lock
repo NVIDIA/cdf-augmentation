@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 
 [manifest]
@@ -114,6 +114,7 @@ version = "1.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "av" },
+    { name = "cdf-augmentation-generation" },
     { name = "multi-storage-client", extra = ["boto3"] },
     { name = "omegaconf" },
     { name = "openai" },
@@ -133,6 +134,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "av", specifier = "==18.1.0" },
+    { name = "cdf-augmentation-generation", directory = "packages/generation" },
     { name = "multi-storage-client", extras = ["boto3"], specifier = "==0.36.0" },
     { name = "omegaconf", specifier = ">=2.3.0" },
     { name = "openai", specifier = ">=1.0.0" },
@@ -148,6 +150,17 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.0.0" },
     { name = "ruff", specifier = ">=0.13.1" },
 ]
+
+[[package]]
+name = "cdf-augmentation-generation"
+version = "0.1.0"
+source = { directory = "packages/generation" }
+dependencies = [
+    { name = "requests" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "requests", specifier = ">=2.31" }]
 
 [[package]]
 name = "certifi"

@@ -192,6 +192,7 @@ WORKDIR /workspace
 
 # Copy source. This image is endpoint-only (no local Cosmos/torch inference):
 # all generation goes through the adapter/executor layer over remote endpoints.
+COPY packages/generation /workspace/packages/generation
 COPY modules /workspace/modules
 COPY configs /workspace/configs
 # Build from the committed lockfile (reviewed for OSRB/compliance) — do NOT
